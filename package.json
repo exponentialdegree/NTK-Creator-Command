@@ -15,7 +15,8 @@
     "desktop:prepare": "node desktop/prepare-standalone.mjs",
     "desktop:build:win": "electron-builder --config desktop/electron-builder.json --win --x64",
     "desktop:build:linux": "electron-builder --config desktop/electron-builder.json --linux tar.gz --x64",
-    "release:assemble": "node scripts/assemble-releases.mjs"
+    "release:assemble": "node scripts/assemble-releases.mjs",
+    "test:offline": "node --import tsx --test src/lib/products/spreadsheet-generator.test.ts"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

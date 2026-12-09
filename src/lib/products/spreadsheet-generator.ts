@@ -27,6 +27,18 @@ export async function buildFormulaExcelWorkbook(spec: SpreadsheetSpec): Promise<
   const wb = new ExcelJS.Workbook();
   wb.creator = 'NTK Creator Command';
   wb.created = new Date();
+  wb.calcProperties.fullCalcOnLoad = true;
+
+  const totalIncome = spec.rows.filter((row) => row.type === 'Income').reduce((sum, row) => sum + row.amount, 0);
+  const totalExpense = spec.rows.filter((row) => row.type === 'Expense').reduce((sum, row) => sum + row.amount, 0);
+  const totalAmount = totalIncome + totalExpense;
+  const expensesByCategory = new Map<string, number>();
+  for (const row of spec.rows) {
+    if (row.type !== 'Expense') continue;
+    const key = row.category.toUpperCase();
+    expensesByCategory.set(key, (expensesByCategory.get(key) ?? 0) + row.amount);
+  }
+  const hasTransactions = spec.rows.length > 0;
 
   const rawHex = spec.brandColor.replace('#', '').toUpperCase();
   const accentHex = rawHex && /^[0-9A-F]{6}$/.test(rawHex) ? rawHex : '141210';
@@ -65,7 +77,7 @@ export async function buildFormulaExcelWorkbook(spec: SpreadsheetSpec): Promise<
       category: row.category,
       type: row.type,
       amount: row.amount,
-      share: { formula: `IF($E$${lastDataRow + 1}=0,0,E${excelRowNum}/$E$${lastDataRow + 1})` },
+      share: { formula: `IF($E$${lastDataRow + 1}=0,0,E${excelRowNum}/$E$${lastDataRow + 1})`, result: totalAmount ? row.amount / totalAmount : 0 },
     });
     added.height = 22;
     added.font = { name: 'Segoe UI', size: 10, color: { argb: 'FF141210' } };
@@ -85,8 +97,8 @@ export async function buildFormulaExcelWorkbook(spec: SpreadsheetSpec): Promise<
     description: `${spec.rows.length} Transactions`,
     category: 'All Categories',
     type: 'Summary',
-    amount: { formula: `SUM(E2:E${lastDataRow})` },
-    share: { formula: `SUM(F2:F${lastDataRow})` },
+    amount: { formula: hasTransactions ? `SUM(E2:E${lastDataRow})` : '0', result: totalAmount },
+    share: { formula: hasTransactions ? `SUM(F2:F${lastDataRow})` : '0', result: totalAmount ? 1 : 0 },
   });
   totalRow.height = 25;
   totalRow.font = { name: 'Segoe UI', size: 10.5, bold: true, color: { argb: 'FF141210' } };
@@ -117,22 +129,22 @@ export async function buildFormulaExcelWorkbook(spec: SpreadsheetSpec): Promise<
 
   const kpiIncome = dash.addRow({
     label: 'Total Income',
-    value: { formula: `SUMIF('Data Tracker'!D2:D${lastDataRow},"Income",'Data Tracker'!E2:E${lastDataRow})` },
+    value: { formula: hasTransactions ? `SUMIF('Data Tracker'!D2:D${lastDataRow},"Income",'Data Tracker'!E2:E${lastDataRow})` : '0', result: totalIncome },
     pct: '',
   });
   const kpiExpense = dash.addRow({
     label: 'Total Expenses',
-    value: { formula: `SUMIF('Data Tracker'!D2:D${lastDataRow},"Expense",'Data Tracker'!E2:E${lastDataRow})` },
+    value: { formula: hasTransactions ? `SUMIF('Data Tracker'!D2:D${lastDataRow},"Expense",'Data Tracker'!E2:E${lastDataRow})` : '0', result: totalExpense },
     pct: '',
   });
   const kpiNet = dash.addRow({
     label: 'Net Balance',
-    value: { formula: 'B2-B3' },
-    pct: { formula: 'IF(B2=0,0,B4/B2)' },
+    value: { formula: 'B2-B3', result: totalIncome - totalExpense },
+    pct: '',
   });
   const kpiAvg = dash.addRow({
     label: 'Average Transaction Size',
-    value: { formula: `AVERAGE('Data Tracker'!E2:E${lastDataRow})` },
+    value: { formula: hasTransactions ? `IFERROR(AVERAGE('Data Tracker'!E2:E${lastDataRow}),0)` : '0', result: hasTransactions ? totalAmount / spec.rows.length : 0 },
     pct: '',
   });
   [kpiIncome, kpiExpense, kpiNet, kpiAvg].forEach((r, idx) => {
@@ -145,7 +157,7 @@ export async function buildFormulaExcelWorkbook(spec: SpreadsheetSpec): Promise<
     });
   });
 
-  const dividerRow = dash.addRow({ label: 'CATEGORY ALLOCATION BREAKDOWN', value: '', pct: '' });
+  const dividerRow = dash.addRow({ label: 'EXPENSE BREAKDOWN', value: '', pct: '' });
   dividerRow.height = 24;
   dividerRow.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: 'FF8C6410' } };
   dividerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEAE0' } };
@@ -153,10 +165,15 @@ export async function buildFormulaExcelWorkbook(spec: SpreadsheetSpec): Promise<
 
   spec.categories.forEach((cat, idx) => {
     const rNum = 7 + idx;
+    const spent = expensesByCategory.get(cat.toUpperCase()) ?? 0;
     const row = dash.addRow({
       label: cat,
-      value: { formula: `SUMIF('Data Tracker'!C2:C${lastDataRow},"${cat}",'Data Tracker'!E2:E${lastDataRow})` },
-      pct: { formula: `IF($B$3=0,0,B${rNum}/$B$3)` },
+      value: {
+        // Compare to the label cell itself; quotes, asterisks and question marks remain literal.
+        formula: hasTransactions ? `SUMPRODUCT(--('Data Tracker'!C2:C${lastDataRow}=A${rNum}),--('Data Tracker'!D2:D${lastDataRow}="Expense"),'Data Tracker'!E2:E${lastDataRow})` : '0',
+        result: spent,
+      },
+      pct: { formula: `IF($B$3=0,0,B${rNum}/$B$3)`, result: totalExpense ? spent / totalExpense : 0 },
     });
     row.height = 22;
     row.font = { name: 'Segoe UI', size: 10, color: { argb: 'FF141210' } };
@@ -174,7 +191,6 @@ export async function buildFormulaExcelWorkbook(spec: SpreadsheetSpec): Promise<
   for (let r = 2; r <= 5; r++) {
     dash.getCell(`B${r}`).numFmt = `${spec.currencySymbol}#,##0.00`;
   }
-  dash.getCell('C4').numFmt = '0.0%';
 
   // 3. Categories & Settings Sheet
   const settings = wb.addWorksheet('Categories & Settings');
@@ -204,11 +220,9 @@ export async function buildFormulaExcelWorkbook(spec: SpreadsheetSpec): Promise<
   const arrayBuffer = await wb.xlsx.writeBuffer();
   const buffer = Buffer.from(arrayBuffer);
 
-  const totalIncome = spec.rows.filter((r) => r.type === 'Income').reduce((a, b) => a + b.amount, 0);
-  const totalExpense = spec.rows.filter((r) => r.type === 'Expense').reduce((a, b) => a + b.amount, 0);
   const chartSummary = spec.categories.map((cat) => ({
     category: cat,
-    total: Number(spec.rows.filter((r) => r.category === cat).reduce((a, b) => a + b.amount, 0).toFixed(2)),
+    total: Number((expensesByCategory.get(cat.toUpperCase()) ?? 0).toFixed(2)),
   }));
 
   return {

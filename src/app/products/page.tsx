@@ -483,7 +483,7 @@ export default function DigitalProductsStudioPage() {
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <div className="h-64 rounded-xl border bg-[var(--bg-elevated)] p-3">
-                    <div className="text-xs font-semibold mb-2">Category Breakdown (Bar)</div>
+                    <div className="text-xs font-semibold mb-2">Expenses by Category (Bar)</div>
                     <ResponsiveContainer width="100%" height="88%">
                       <BarChart data={artifact.spreadsheetPreview.chartSummary}>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(159,152,140,0.22)" />
@@ -495,7 +495,7 @@ export default function DigitalProductsStudioPage() {
                     </ResponsiveContainer>
                   </div>
                   <div className="h-64 rounded-xl border bg-[var(--bg-elevated)] p-3">
-                    <div className="text-xs font-bold mb-2">Category Share (Pie)</div>
+                    <div className="text-xs font-bold mb-2">Share of Expenses (Pie)</div>
                     <ResponsiveContainer width="100%" height="88%">
                       <PieChart>
                         <Pie
